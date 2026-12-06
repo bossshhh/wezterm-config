@@ -11,6 +11,45 @@ math.random()
 
 local GLOB_PATTERN = '*.{jpg,jpeg,png,gif,bmp,ico,tiff,pnm,dds,tga}'
 
+-- Corner art: an image pinned to the top-right, drawn on top of every backdrop.
+-- Drop your file in `<config_dir>/art/` and set the name here.
+local CORNER_ART = {
+   path = wezterm.config_dir .. '/art/corner.gif',
+   -- Size in pixels. Set img_w / img_h to your GIF's real dimensions
+   -- (run: file art/corner.gif) so the shape is never stretched.
+   img_w = 480,
+   img_h = 480,
+   height_px = 450, -- how tall it appears; width is worked out from the shape
+   brightness = 0.5, -- lower = darker, easier to read text over it
+   opacity = 0.6, -- lower = more see-through
+   offset_x = '-1.5%', -- small gap from the right edge
+   offset_y = '3%', -- small gap from the top edge
+}
+
+---Returns the corner art layer, or nil if the file doesn't exist
+---@return BackgroundLayer|nil
+local function corner_art_layer()
+   local f = io.open(CORNER_ART.path, 'r')
+   if not f then
+      return nil
+   end
+   f:close()
+
+   return {
+      source = { File = CORNER_ART.path },
+      width = math.floor(CORNER_ART.height_px * CORNER_ART.img_w / CORNER_ART.img_h),
+      height = CORNER_ART.height_px,
+      horizontal_align = 'Right',
+      vertical_align = 'Top',
+      horizontal_offset = CORNER_ART.offset_x,
+      vertical_offset = CORNER_ART.offset_y,
+      repeat_x = 'NoRepeat',
+      repeat_y = 'NoRepeat',
+      opacity = CORNER_ART.opacity,
+      hsb = { brightness = CORNER_ART.brightness },
+   }
+end
+
 ---@class BackDrops
 ---@field current_idx number index of current image
 ---@field images string[] background images
@@ -81,6 +120,11 @@ function BackDrops:_gen_opts()
       opacity = 0.84,
    })
 
+   local art = corner_art_layer()
+   if art then
+      table.insert(bg_opts, art)
+   end
+
    return bg_opts
 end
 
@@ -88,7 +132,7 @@ end
 ---@private
 ---@return BackgroundLayer[]
 function BackDrops:_gen_no_img_opts()
-   return {
+   local bg_opts = {
       {
          source = { Color = colors.background },
          height = '120%',
@@ -98,6 +142,13 @@ function BackDrops:_gen_no_img_opts()
          opacity = 1,
       },
    }
+
+   local art = corner_art_layer()
+   if art then
+      table.insert(bg_opts, art)
+   end
+
+   return bg_opts
 end
 
 ---Set the initial options for `background`
@@ -142,7 +193,16 @@ end
 ---Pass in `Window` object to override the current window options
 ---@param window Window? WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
 function BackDrops:random(window)
+   -- On config load (no window), reuse the wallpaper already picked this session.
+   -- WezTerm re-reads the config often; without this every reload picked a new one.
+   local saved = tonumber(wezterm.GLOBAL.backdrop_idx)
+   if window == nil and saved and saved >= 1 and saved <= #self.images then
+      self.current_idx = saved
+      return
+   end
+
    self.current_idx = math.random(#self.images)
+   wezterm.GLOBAL.backdrop_idx = self.current_idx
 
    if window ~= nil then
       self:_set_opt(window, self:_gen_opts())
@@ -157,6 +217,7 @@ function BackDrops:cycle_forward(window)
    else
       self.current_idx = self.current_idx + 1
    end
+   wezterm.GLOBAL.backdrop_idx = self.current_idx
    self:_set_opt(window, self:_gen_opts())
 end
 
@@ -168,6 +229,7 @@ function BackDrops:cycle_back(window)
    else
       self.current_idx = self.current_idx - 1
    end
+   wezterm.GLOBAL.backdrop_idx = self.current_idx
    self:_set_opt(window, self:_gen_opts())
 end
 
@@ -181,6 +243,7 @@ function BackDrops:set_img(window, idx)
    end
 
    self.current_idx = idx
+   wezterm.GLOBAL.backdrop_idx = self.current_idx
    self:_set_opt(window, self:_gen_opts())
 end
 
